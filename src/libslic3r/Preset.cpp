@@ -3385,7 +3385,12 @@ std::string PresetCollection::path_for_preset(const Preset &preset) const
 const Preset& PrinterPresetCollection::default_preset_for(const DynamicPrintConfig &config) const
 {
     const ConfigOptionEnumGeneric *opt_printer_technology = config.opt<ConfigOptionEnumGeneric>("printer_technology");
-    return this->default_preset((opt_printer_technology == nullptr || opt_printer_technology->value == ptFFF) ? 0 : 1);
+    if (opt_printer_technology == nullptr || opt_printer_technology->value == ptFFF)
+        return this->default_preset(0);
+    if (opt_printer_technology->value == ptSLA)
+        return this->default_preset(1);
+    // Laser and any future technologies: fall back to FFF defaults.
+    return this->default_preset(0);
 }
 
 const Preset* PrinterPresetCollection::find_system_preset_by_model_and_variant(const std::string &model_id, const std::string& variant) const

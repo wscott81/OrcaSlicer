@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- Laser emitter body (left side) -->
+  <rect x="0.5" y="6.5" width="4" height="3" rx="0.5" style="fill:none;stroke:#949494;stroke-linecap:round;stroke-linejoin:round"/>
+  <!-- Laser beam (main horizontal ray) -->
+  <line x1="4.5" y1="8" x2="14.5" y2="8" style="fill:none;stroke:#009688;stroke-width:1.5;stroke-linecap:round"/>
+  <!-- Focal point dot -->
+  <circle cx="14" cy="8" r="1" style="fill:#009688;stroke:none"/>
+  <!-- Diverging rays from focal point -->
+  <line x1="14" y1="8" x2="15.5" y2="5" style="fill:none;stroke:#009688;stroke-width:0.75;stroke-linecap:round;opacity:0.6"/>
+  <line x1="14" y1="8" x2="15.5" y2="11" style="fill:none;stroke:#009688;stroke-width:0.75;stroke-linecap:round;opacity:0.6"/>
+</svg>

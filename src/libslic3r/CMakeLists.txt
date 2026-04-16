@@ -276,6 +276,8 @@ set(lisbslic3r_sources
     Geometry/VoronoiVisualUtils.hpp
     Int128.hpp
     KDTreeIndirect.hpp
+    LaserPrint.cpp
+    LaserPrint.hpp
     Layer.cpp
     Layer.hpp
     LayerRegion.cpp

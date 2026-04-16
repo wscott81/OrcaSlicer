@@ -21,6 +21,7 @@ namespace boost { namespace filesystem { class path; } }
 namespace Slic3r {
 
 class DynamicPrintConfig;
+class LaserPrint;
 class Model;
 class SLAPrint;
 
@@ -86,6 +87,7 @@ public:
 
 	void set_fff_print(Print *print) { m_fff_print = print; }
     void set_sla_print(SLAPrint *print) { m_sla_print = print; m_sla_print->set_printer(&m_sla_archive); }
+    void set_laser_print(LaserPrint *print) { m_laser_print = print; }
 	void set_thumbnail_cb(ThumbnailsGeneratorCallback cb) { m_thumbnail_cb = cb; }
 	void set_gcode_result(GCodeProcessorResult* result) { m_gcode_result = result; }
 
@@ -214,6 +216,8 @@ private:
 
     // Temporary: for mimicking the fff file export behavior with the raster output
     void	process_sla();
+    // Laser engraving / cutting pipeline.
+    void    process_laser();
 
     // Call Print::process() and catch all exceptions into ex, thus no exception could be thrown
     // by this method. This exception behavior is required to combine C++ exceptions with Win32 SEH exceptions
@@ -229,11 +233,12 @@ private:
 	void    	  call_process_seh_throw(std::exception_ptr &ex) throw();
 #endif // _WIN32
 
-	// Currently active print. It is one of m_fff_print and m_sla_print.
+	// Currently active print. It is one of m_fff_print, m_sla_print, or m_laser_print.
 	PrintBase				   *m_print 			 = nullptr;
 	// Non-owned pointers to Print instances.
 	Print 					   *m_fff_print 		 = nullptr;
 	SLAPrint 				   *m_sla_print			 = nullptr;
+	LaserPrint				   *m_laser_print		 = nullptr;
 	// Data structure, to which the G-code export writes its annotations.
 	GCodeProcessorResult     *m_gcode_result 		 = nullptr;
 	// Callback function, used to write thumbnails into gcode.

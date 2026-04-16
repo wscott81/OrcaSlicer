@@ -271,6 +271,12 @@ enum TimelapseType : int {
     tlSmooth
 };
 
+enum LaserFillType : int {
+    lftOutline   = 0,  // trace perimeter only
+    lftScanlines = 1,  // fill interior with parallel scan lines
+    lftCrosshatch = 2, // fill with two perpendicular sets of scan lines
+};
+
 enum SkirtType {
     stCombined, stPerObject
 };
@@ -553,6 +559,7 @@ private:
     void init_fff_params();
     void init_extruder_option_keys();
     void init_sla_params();
+    void init_laser_params();
 
     std::vector<std::string>    m_extruder_option_keys;
     std::vector<std::string>    m_extruder_retract_keys;

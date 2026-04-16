@@ -1,0 +1,20 @@
+{
+    "name": "Generic Laser",
+    "version": "01.00.00.01",
+    "force_update": "0",
+    "description": "Generic laser engraver / cutter profiles",
+    "machine_model_list": [
+        {
+            "name": "Generic Laser 1000x1000",
+            "sub_path": "machine/Generic Laser 1000x1000.json"
+        }
+    ],
+    "process_list": [],
+    "filament_list": [],
+    "machine_list": [
+        {
+            "name": "Generic Laser 1000x1000",
+            "sub_path": "machine/Generic Laser 1000x1000.json"
+        }
+    ]
+}

@@ -3903,8 +3903,11 @@ std::pair<PresetsConfigSubstitutions, size_t> PresetBundle::load_vendor_configs_
                 }
                 else if (boost::iequals(it.key(), BBL_JSON_KEY_PRINTER_TECH)) {
                     //get printer tech
-                    if (boost::algorithm::starts_with(it.value(), "SL"))
+                    std::string tech_val = it.value();
+                    if (boost::algorithm::starts_with(tech_val, "SL"))
                         model.technology = ptSLA;
+                    else if (boost::iequals(tech_val, "Laser"))
+                        model.technology = ptLaser;
                     else
                         model.technology = ptFFF;
                 }

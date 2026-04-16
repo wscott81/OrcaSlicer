@@ -18,6 +18,7 @@
 // Print now includes tbb, and tbb includes Windows. This breaks compilation of wxWidgets if included before wx.
 #include "libslic3r/Print.hpp"
 #include "libslic3r/SLAPrint.hpp"
+#include "libslic3r/LaserPrint.hpp"
 #include "libslic3r/Utils.hpp"
 #include "libslic3r/GCode/PostProcessor.hpp"
 #include "libslic3r/Format/SL1.hpp"
@@ -167,8 +168,9 @@ bool BackgroundSlicingProcess::select_technology(PrinterTechnology tech)
 	}
 
 	switch (tech) {
-	case ptFFF: m_print = m_fff_print; break;
-	case ptSLA: m_print = m_sla_print; break;
+	case ptFFF:   m_print = m_fff_print;   break;
+	case ptSLA:   m_print = m_sla_print;   break;
+	case ptLaser: m_print = m_laser_print; break;
 	default: assert(false); break;
 	}
 	assert(m_print != nullptr);
@@ -306,6 +308,25 @@ void BackgroundSlicingProcess::process_sla()
     }
 }
 
+void BackgroundSlicingProcess::process_laser()
+{
+    assert(m_print == m_laser_print);
+    m_print->process();
+    if (this->set_step_started(bspsGCodeFinalize)) {
+        if (!m_export_path.empty()) {
+            wxQueueEvent(GUI::wxGetApp().mainframe->m_plater, new wxCommandEvent(m_event_export_began_id));
+            m_laser_print->export_gcode(m_export_path);
+            m_print->set_status(100, (boost::format(_utf8("Laser G-code exported to %1%")) % m_export_path).str());
+        } else if (!m_temp_output_path.empty()) {
+            m_laser_print->export_gcode(m_temp_output_path);
+            m_print->set_status(100, _utf8("Slicing complete"));
+        } else {
+            m_print->set_status(100, _utf8("Slicing complete"));
+        }
+        this->set_step_done(bspsGCodeFinalize);
+    }
+}
+
 void BackgroundSlicingProcess::thread_proc()
 {
 	//BBS: thread name
@@ -313,7 +334,7 @@ void BackgroundSlicingProcess::thread_proc()
     name_tbb_thread_pool_threads_set_locale();
 
 	assert(m_print != nullptr);
-	assert(m_print == m_fff_print || m_print == m_sla_print);
+	assert(m_print == m_fff_print || m_print == m_sla_print || m_print == m_laser_print);
 	std::unique_lock<std::mutex> lck(m_mutex);
 	// Let the caller know we are ready to run the background processing task.
 	m_state = STATE_IDLE;
@@ -440,8 +461,9 @@ void BackgroundSlicingProcess::call_process(std::exception_ptr &ex) throw()
 	try {
 		assert(m_print != nullptr);
 		switch (m_print->technology()) {
-		case ptFFF: this->process_fff(); break;
-		case ptSLA: this->process_sla(); break;
+		case ptFFF:   this->process_fff();   break;
+		case ptSLA:   this->process_sla();   break;
+		case ptLaser: this->process_laser(); break;
 		default: m_print->process(); break;
 		}
 	} catch (CanceledException& /* ex */) {

@@ -110,7 +110,8 @@ static t_config_enum_names enum_names_from_keys_map(const t_config_enum_values &
 
 static t_config_enum_values s_keys_map_PrinterTechnology {
     { "FFF",            ptFFF },
-    { "SLA",            ptSLA }
+    { "SLA",            ptSLA },
+    { "Laser",          ptLaser }
 };
 CONFIG_OPTION_ENUM_DEFINE_STATIC_MAPS(PrinterTechnology)
 
@@ -413,6 +414,13 @@ static const t_config_enum_values s_keys_map_TimelapseType = {
 };
 CONFIG_OPTION_ENUM_DEFINE_STATIC_MAPS(TimelapseType)
 
+static const t_config_enum_values s_keys_map_LaserFillType = {
+    { "outline",    lftOutline   },
+    { "scanlines",  lftScanlines },
+    { "crosshatch", lftCrosshatch},
+};
+CONFIG_OPTION_ENUM_DEFINE_STATIC_MAPS(LaserFillType)
+
 static const t_config_enum_values s_keys_map_SkirtType = {
     { "combined", stCombined },
     { "perobject", stPerObject }
@@ -629,6 +637,8 @@ PrintConfigDef::PrintConfigDef()
     assign_printer_technology_to_unknown(this->options, ptFFF);
     this->init_sla_params();
     assign_printer_technology_to_unknown(this->options, ptSLA);
+    this->init_laser_params();
+    assign_printer_technology_to_unknown(this->options, ptLaser);
 }
 
 void PrintConfigDef::init_common_params()
@@ -10845,6 +10855,128 @@ bool is_XL_printer(const PrintConfig &cfg)
 {
     return is_XL_printer(cfg.printer_notes.value);
 }
+void PrintConfigDef::init_laser_params()
+{
+    ConfigOptionDef* def;
+
+    // Laser Printer / Engraver settings
+
+    def = this->add("laser_power", coFloat);
+    def->label = L("Laser power");
+    def->tooltip = L("Laser output power as a percentage of maximum (0-100%).");
+    def->sidetext = L("%");
+    def->min = 0;
+    def->max = 100;
+    def->mode = comSimple;
+    def->set_default_value(new ConfigOptionFloat(50.0));
+
+    def = this->add("laser_speed", coFloat);
+    def->label = L("Laser speed");
+    def->tooltip = L("Movement speed while the laser is firing.");
+    def->sidetext = L("mm/min");
+    def->min = 1;
+    def->mode = comSimple;
+    def->set_default_value(new ConfigOptionFloat(3000.0));
+
+    def = this->add("laser_travel_speed", coFloat);
+    def->label = L("Travel speed");
+    def->tooltip = L("Movement speed when the laser is off (rapid moves).");
+    def->sidetext = L("mm/min");
+    def->min = 1;
+    def->mode = comSimple;
+    def->set_default_value(new ConfigOptionFloat(10000.0));
+
+    def = this->add("laser_passes", coInt);
+    def->label = L("Passes");
+    def->tooltip = L("Number of times to repeat each cut or engrave path.");
+    def->min = 1;
+    def->mode = comSimple;
+    def->set_default_value(new ConfigOptionInt(1));
+
+    def = this->add("kerf_width", coFloat);
+    def->label = L("Kerf width");
+    def->tooltip = L("Width of the cut or burn made by the laser beam. Used to offset paths for precise dimensioning.");
+    def->sidetext = L("mm");
+    def->min = 0;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionFloat(0.1));
+
+    def = this->add("laser_focus_height", coFloat);
+    def->label = L("Focus height");
+    def->tooltip = L("Z height at which the laser is focused. Set to material thickness for cutting.");
+    def->sidetext = L("mm");
+    def->min = 0;
+    def->mode = comSimple;
+    def->set_default_value(new ConfigOptionFloat(0.0));
+
+    def = this->add("air_assist", coBool);
+    def->label = L("Air assist");
+    def->tooltip = L("Enable air assist output (M8/M9) during laser firing to clear smoke and debris.");
+    def->mode = comSimple;
+    def->set_default_value(new ConfigOptionBool(false));
+
+    def = this->add("laser_start_gcode", coString);
+    def->label = L("Laser start G-code");
+    def->tooltip = L("G-code to run at the start of every laser job.");
+    def->multiline = true;
+    def->full_width = true;
+    def->height = 12;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionString(
+        "; Laser start\n"
+        "G28 ; Home all axes\n"
+        "G0 Z{laser_focus_height} F3000 ; Move to focus height\n"
+        "M3 S0 ; Enable laser at zero power\n"
+    ));
+
+    def = this->add("laser_end_gcode", coString);
+    def->label = L("Laser end G-code");
+    def->tooltip = L("G-code to run at the end of every laser job.");
+    def->multiline = true;
+    def->full_width = true;
+    def->height = 12;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionString(
+        "; Laser end\n"
+        "M5 ; Disable laser\n"
+        "M9 ; Air assist off\n"
+        "G0 X0 Y0 F10000 ; Return to origin\n"
+    ));
+
+    def = this->add("laser_fill_type", coEnum);
+    def->label = L("Fill type");
+    def->tooltip = L("How to fill enclosed areas of the model. "
+                     "\"Outline only\" traces the perimeter. "
+                     "\"Scan lines\" fills the interior with parallel lines. "
+                     "\"Cross-hatch\" fills with two perpendicular sets of scan lines.");
+    def->enum_keys_map = &ConfigOptionEnum<LaserFillType>::get_enum_values();
+    def->enum_values.push_back("outline");
+    def->enum_values.push_back("scanlines");
+    def->enum_values.push_back("crosshatch");
+    def->enum_labels.push_back(L("Outline only"));
+    def->enum_labels.push_back(L("Scan lines"));
+    def->enum_labels.push_back(L("Cross-hatch"));
+    def->mode = comSimple;
+    def->set_default_value(new ConfigOptionEnum<LaserFillType>(lftOutline));
+
+    def = this->add("laser_fill_spacing", coFloat);
+    def->label = L("Fill line spacing");
+    def->tooltip = L("Distance between adjacent fill scan lines for area engraving.");
+    def->sidetext = L("mm");
+    def->min = 0.01;
+    def->mode = comSimple;
+    def->set_default_value(new ConfigOptionFloat(0.2));
+
+    def = this->add("laser_fill_angle", coFloat);
+    def->label = L("Fill angle");
+    def->tooltip = L("Angle of scan-line fill strokes in degrees (0 = horizontal).");
+    def->sidetext = L("°");
+    def->min = -90;
+    def->max = 90;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionFloat(0.0));
+}
+
 } // namespace Slic3r
 
 #include <cereal/types/polymorphic.hpp>

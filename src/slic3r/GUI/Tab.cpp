@@ -4663,6 +4663,36 @@ void TabPrinter::build_sla()
     //build_preset_description_line(optgroup.get());
 }
 
+void TabPrinter::build_laser()
+{
+    auto page = add_options_page(L("Laser"), "laser");
+    auto optgroup = page->new_optgroup(L("Work area"));
+
+    create_line_with_widget(optgroup.get(), "printable_area", "custom-svg-and-png-bed-textures_124612", [this](wxWindow* parent) {
+        return create_bed_shape_widget(parent);
+    });
+    optgroup->append_single_option_line("printable_height");
+
+    optgroup = page->new_optgroup(L("Laser parameters"));
+    optgroup->append_single_option_line("laser_power");
+    optgroup->append_single_option_line("laser_speed");
+    optgroup->append_single_option_line("laser_travel_speed");
+    optgroup->append_single_option_line("laser_passes");
+    optgroup->append_single_option_line("kerf_width");
+    optgroup->append_single_option_line("laser_focus_height");
+    optgroup->append_single_option_line("air_assist");
+
+    optgroup = page->new_optgroup(L("Fill / Engrave"));
+    optgroup->append_single_option_line("laser_fill_type");
+    optgroup->append_single_option_line("laser_fill_spacing");
+    optgroup->append_single_option_line("laser_fill_angle");
+
+    page = add_options_page(L("Custom G-code"), "cog");
+    optgroup = page->new_optgroup(L("Start / End G-code"));
+    optgroup->append_single_option_line("laser_start_gcode");
+    optgroup->append_single_option_line("laser_end_gcode");
+}
+
 void TabPrinter::extruders_count_changed(size_t extruders_count)
 {
     bool is_count_changed = false;
@@ -5133,9 +5163,14 @@ void TabPrinter::update_pages()
     clear_pages();
 
     // set m_pages to m_pages_(technology before changing)
-    m_printer_technology == ptFFF ? m_pages.swap(m_pages_fff) : m_pages.swap(m_pages_sla);
+    if (m_printer_technology == ptFFF)
+        m_pages.swap(m_pages_fff);
+    else if (m_printer_technology == ptLaser)
+        m_pages.swap(m_pages_laser);
+    else
+        m_pages.swap(m_pages_sla);
 
-    // build Tab according to the technology, if it's not exist jet OR
+    // build Tab according to the technology, if it's not exist yet OR
     // set m_pages_(technology after changing) to m_pages
     // m_printer_technology will be set by Tab::load_current_preset()
     if (new_printer_technology == ptFFF)
@@ -5154,6 +5189,8 @@ void TabPrinter::update_pages()
 
          wxGetApp().obj_list()->update_objects_list_filament_column(m_extruders_count);
     }
+    else if (new_printer_technology == ptLaser)
+        m_pages_laser.empty() ? build_laser() : m_pages.swap(m_pages_laser);
     else
         m_pages_sla.empty() ? build_sla() : m_pages.swap(m_pages_sla);
 
@@ -5188,7 +5225,8 @@ void TabPrinter::clear_pages()
 
 void TabPrinter::toggle_options()
 {
-    if (!m_active_page || m_presets->get_edited_preset().printer_technology() == ptSLA)
+    const PrinterTechnology cur_tech = m_presets->get_edited_preset().printer_technology();
+    if (!m_active_page || cur_tech == ptSLA || cur_tech == ptLaser)
         return;
 
     auto nozzle_volumes = m_preset_bundle->project_config.option<ConfigOptionEnumsGeneric>("nozzle_volume_type");
@@ -5374,7 +5412,13 @@ void TabPrinter::toggle_options()
 void TabPrinter::update()
 {
     m_update_cnt++;
-    m_presets->get_edited_preset().printer_technology() == ptFFF ? update_fff() : update_sla();
+    const PrinterTechnology tech = m_presets->get_edited_preset().printer_technology();
+    if (tech == ptFFF)
+        update_fff();
+    else if (tech == ptLaser)
+        update_laser();
+    else
+        update_sla();
     m_update_cnt--;
 
     update_description_lines();
@@ -5397,6 +5441,9 @@ void TabPrinter::update_fff()
 }
 
 void TabPrinter::update_sla()
+{ ; }
+
+void TabPrinter::update_laser()
 { ; }
 
 void Tab::update_ui_items_related_on_parent_preset(const Preset* selected_preset_parent)

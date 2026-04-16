@@ -600,6 +600,7 @@ private:
 
     std::vector<PageShp>			m_pages_fff;
     std::vector<PageShp>			m_pages_sla;
+    std::vector<PageShp>			m_pages_laser;
 
     wxBoxSizer*         m_presets_sizer                 {nullptr};
 public:
@@ -623,6 +624,7 @@ public:
 	void		build() override;
     void		build_fff();
     void		build_sla();
+    void		build_laser();
 	void		reload_config() override;
 	void		activate_selected_page(std::function<void()> throw_if_canceled) override;
 	void		clear_pages() override;
@@ -630,6 +632,7 @@ public:
     void		update() override;
     void		update_fff();
     void		update_sla();
+    void		update_laser();
     void        update_pages(); // update m_pages according to printer technology
 	void		extruders_count_changed(size_t extruders_count);
 	PageShp		build_kinematics_page();

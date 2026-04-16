@@ -45,6 +45,7 @@ enum class BuildVolume_Type : char;
 class Model;
 class ModelObject;
 class ModelInstance;
+class LaserPrint;
 class Print;
 class SLAPrint;
 //BBS: add partplatelist and SlicingStatusEvent
@@ -302,8 +303,10 @@ public:
     Model& model();
     const Print& fff_print() const;
     Print& fff_print();
-    const SLAPrint& sla_print() const;
-    SLAPrint& sla_print();
+    const SLAPrint&   sla_print() const;
+    SLAPrint&         sla_print();
+    const LaserPrint& laser_print() const;
+    LaserPrint&       laser_print();
 
     int new_project(bool skip_confirm = false, bool silent = false, const wxString& project_name = wxString());
     // BBS: save & backup
