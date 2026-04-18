@@ -25,7 +25,7 @@ public:
     PrinterTechnology technology() const noexcept override { return ptLaser; }
 
     void                   clear() override;
-    bool                   empty() const override { return m_objects_slices.empty(); }
+    bool                   empty() const override { return m_model.objects.empty(); }
     std::vector<ObjectID>  print_object_ids() const override { return {}; }
 
     ApplyStatus  apply(const Model &model, DynamicPrintConfig config) override;
@@ -48,6 +48,14 @@ private:
     // Generated G-code string — populated by generate_gcode().
     std::string  m_gcode;
     bool         m_finished = false;
+
+    // SVG direct-import path: when any model object was loaded from an .svg
+    // file we skip TriangleMeshSlicer and parse the vector paths directly with
+    // NanoSVG/NSVGUtils, which is faster and preserves curve fidelity.
+    bool         m_from_svg = false;
+    std::string  m_svg_source_path;  // path of the first SVG file found
+
+    void load_svg_geometry();        // called from process() when m_from_svg
 };
 
 } // namespace Slic3r

@@ -2348,8 +2348,12 @@ void PartPlate::set_plate_name(const std::string& name)
 //get the print's object, result and index
 void PartPlate::get_print(PrintBase** print, GCodeResult** result, int* index)
 {
-	if (print && (printer_technology == PrinterTechnology::ptFFF))
-		*print = m_print;
+	if (print) {
+		if (printer_technology == PrinterTechnology::ptFFF)
+			*print = m_print;
+		else if (printer_technology == PrinterTechnology::ptLaser)
+			*print = m_laser_print;
+	}
 
 	if (result)
 		*result = m_gcode_result;
@@ -2365,13 +2369,16 @@ void PartPlate::set_print(PrintBase* print, GCodeResult* result, int index)
 {
 	if (printer_technology == PrinterTechnology::ptFFF)
 		m_print = static_cast<Print*>(print);
+	else if (printer_technology == PrinterTechnology::ptLaser)
+		m_laser_print = static_cast<LaserPrint*>(print);
 	//todo, for other printers
 
 	m_gcode_result = result;
 	if (index >= 0)
 		m_print_index = index;
 
-	m_print->set_plate_origin(m_origin);
+	if (printer_technology == PrinterTechnology::ptFFF && m_print)
+		m_print->set_plate_origin(m_origin);
 
 	return;
 }
@@ -3749,6 +3756,15 @@ void PartPlateList::init()
 		first_plate->set_print(print, gcode, m_print_index);
 		m_print_index++;
 	}
+	else if (printer_technology == ptLaser)
+	{
+		LaserPrint* print = new LaserPrint();
+		GCodeResult* gcode = new GCodeResult();
+		m_print_list.emplace(m_print_index, print);
+		m_gcode_result_list.emplace(m_print_index, gcode);
+		first_plate->set_print(print, gcode, m_print_index);
+		m_print_index++;
+	}
 	first_plate->set_index(0);
 
 	m_plate_count = 1;
@@ -4273,6 +4289,14 @@ int PartPlateList::create_plate(bool adjust_position)
 	if (printer_technology == ptFFF)
 	{
 		Print* print = new Print();
+		GCodeResult* gcode = new GCodeResult();
+		m_print_list.emplace(m_print_index, print);
+		m_gcode_result_list.emplace(m_print_index, gcode);
+		plate->set_print(print, gcode, m_print_index);
+	}
+	else if (printer_technology == ptLaser)
+	{
+		LaserPrint* print = new LaserPrint();
 		GCodeResult* gcode = new GCodeResult();
 		m_print_list.emplace(m_print_index, print);
 		m_gcode_result_list.emplace(m_print_index, gcode);

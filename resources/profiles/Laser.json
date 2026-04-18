@@ -1,6 +1,6 @@
 {
     "name": "Generic Laser",
-    "version": "01.00.00.01",
+    "version": "01.00.00.02",
     "force_update": "0",
     "description": "Generic laser engraver / cutter profiles",
     "machine_model_list": [
@@ -15,6 +15,26 @@
         {
             "name": "Generic Laser 1000x1000",
             "sub_path": "machine/Generic Laser 1000x1000.json"
+        },
+        {
+            "name": "Generic Laser - Wood 3mm",
+            "sub_path": "machine/Generic Laser - Wood 3mm.json"
+        },
+        {
+            "name": "Generic Laser - Plywood 6mm",
+            "sub_path": "machine/Generic Laser - Plywood 6mm.json"
+        },
+        {
+            "name": "Generic Laser - Acrylic 3mm",
+            "sub_path": "machine/Generic Laser - Acrylic 3mm.json"
+        },
+        {
+            "name": "Generic Laser - Leather",
+            "sub_path": "machine/Generic Laser - Leather.json"
+        },
+        {
+            "name": "Generic Laser - Cardboard",
+            "sub_path": "machine/Generic Laser - Cardboard.json"
         }
     ]
 }

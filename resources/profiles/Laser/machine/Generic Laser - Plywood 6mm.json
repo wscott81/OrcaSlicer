@@ -1,0 +1,29 @@
+{
+    "type": "machine",
+    "from": "system",
+    "name": "Generic Laser - Plywood 6mm",
+    "printer_technology": "Laser",
+    "inherits": "Generic Laser 1000x1000",
+    "printable_area": [
+        "0x0",
+        "1000x0",
+        "1000x1000",
+        "0x1000"
+    ],
+    "printable_height": "1000",
+    "laser_power": "100",
+    "laser_speed": "350",
+    "laser_travel_speed": "10000",
+    "laser_passes": "3",
+    "kerf_width": "0.2",
+    "laser_focus_height": "0",
+    "air_assist": "1",
+    "laser_start_gcode": "; Laser start \u2014 Plywood 6mm\nG28 ; Home all axes\nG0 Z{laser_focus_height} F3000 ; Move to focus height\nM3 S0 ; Enable laser at zero power\n",
+    "laser_end_gcode": "; Laser end\nM5 ; Disable laser\nM9 ; Air assist off\nG0 X0 Y0 F10000 ; Return to origin\n",
+    "laser_fill_type": "outline",
+    "laser_fill_spacing": "0.25",
+    "laser_fill_angle": "0",
+    "machine_tech": "Laser",
+    "family": "Generic Laser",
+    "instantiation": "true"
+}

@@ -1,8 +1,14 @@
 {
     "type": "machine",
+    "from": "system",
     "name": "Generic Laser 1000x1000",
     "printer_technology": "Laser",
-    "printable_area": ["0x0", "1000x0", "1000x1000", "0x1000"],
+    "printable_area": [
+        "0x0",
+        "1000x0",
+        "1000x1000",
+        "0x1000"
+    ],
     "printable_height": "1000",
     "laser_power": "50",
     "laser_speed": "3000",

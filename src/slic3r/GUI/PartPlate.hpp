@@ -15,6 +15,7 @@
 #include "Plater.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/Print.hpp"
+#include "libslic3r/LaserPrint.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "GLCanvas3D.hpp"
 #include "GLTexture.hpp"
@@ -107,6 +108,7 @@ private:
     float m_slice_percent;
 
     Print *m_print; //Print reference, not own it, no need to serialize
+    LaserPrint *m_laser_print {nullptr}; //Laser print reference, not owned
     GCodeProcessorResult *m_gcode_result;
     std::vector<FilamentInfo> slice_filaments_info;
     int m_print_index;

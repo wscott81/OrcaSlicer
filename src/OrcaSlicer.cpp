@@ -67,6 +67,7 @@ using namespace nlohmann;
 #include "libslic3r/Thread.hpp"
 #include "libslic3r/BlacklistedLibraryCheck.hpp"
 #include "libslic3r/FlushVolCalc.hpp"
+#include "libslic3r/LaserPrint.hpp"
 
 #include "libslic3r/Orient.hpp"
 #include "libslic3r/PNGReadWrite.hpp"
@@ -1975,6 +1976,9 @@ int CLI::run(int argc, char **argv)
                 new_default_process_name = config.option<ConfigOptionString>("default_print_profile")->value;
 
             //printer_inherits = config.option<ConfigOptionString>("inherits", true)->value;
+            // Capture printer_technology before move so line 2009 can still read it.
+            if (printer_technology == ptUnknown)
+                printer_technology = get_printer_technology(config);
             load_machine_config = std::move(config);
             BOOST_LOG_TRIVIAL(info) << boost::format("loaded machine config %1%, type %2%, name %3%, inherits %4%, printer_model_id %5%")%file %config_name %config_from % new_printer_system_name %printer_model_id;
         }
@@ -3535,6 +3539,8 @@ int CLI::run(int argc, char **argv)
     if (printer_technology == ptFFF) {
         fff_print_config.apply(m_print_config, true);
         m_print_config.apply(fff_print_config, true);
+    } else if (printer_technology == ptLaser) {
+        // Laser jobs use their own config; no FFF sync needed.
     } else {
         boost::nowide::cerr << "invalid printer_technology " << std::endl;
         record_exit_reson(outfile_dir, CLI_INVALID_PRINTER_TECH, 0, cli_errors[CLI_INVALID_PRINTER_TECH], sliced_info);
@@ -3613,14 +3619,15 @@ int CLI::run(int argc, char **argv)
     Slic3r::GUI::PartPlateList partplate_list(NULL, m_models.data(), printer_technology);
     //use Pointfs insteadof Points
     Pointfs current_printable_area = m_print_config.opt<ConfigOptionPoints>("printable_area")->values;
-    Pointfs current_exclude_area = m_print_config.opt<ConfigOptionPoints>("bed_exclude_area")->values;
+    auto* bed_exclude_opt = m_print_config.opt<ConfigOptionPoints>("bed_exclude_area");
+    Pointfs current_exclude_area = bed_exclude_opt ? bed_exclude_opt->values : Pointfs{};
     std::vector<Pointfs> current_extruder_areas;
     //update part plate's size
     double print_height = m_print_config.opt_float("printable_height");
     std::vector<double> current_extruder_print_heights;
-    double height_to_lid = m_print_config.opt_float("extruder_clearance_height_to_lid");
-    double height_to_rod = m_print_config.opt_float("extruder_clearance_height_to_rod");
-    double clearance_radius = m_print_config.opt_float("extruder_clearance_radius");
+    double height_to_lid = m_print_config.has("extruder_clearance_height_to_lid") ? m_print_config.opt_float("extruder_clearance_height_to_lid") : 0.0;
+    double height_to_rod = m_print_config.has("extruder_clearance_height_to_rod") ? m_print_config.opt_float("extruder_clearance_height_to_rod") : 0.0;
+    double clearance_radius = m_print_config.has("extruder_clearance_radius") ? m_print_config.opt_float("extruder_clearance_radius") : 0.0;
     int shared_printable_width = 0, shared_printable_depth = 0, shared_printable_height = 0, shared_center_x = 0, shared_center_y = 0;
     //double plate_stride;
     std::string bed_texture;
@@ -4795,6 +4802,11 @@ int CLI::run(int argc, char **argv)
 
         partplate_list.reload_all_objects(false, -1);
     }
+    else if (need_arrange && printer_technology == ptLaser)
+    {
+        // For laser jobs skip FDM arrangement; just place objects as-is.
+        partplate_list.reload_all_objects(false, -1);
+    }
     else if (need_arrange)
     {
         ArrangePolygons selected, unselected, unprintable, locked_aps;
@@ -5631,7 +5643,7 @@ int CLI::run(int argc, char **argv)
                             record_exit_reson(outfile_dir, CLI_NO_SUITABLE_OBJECTS, index+1, cli_errors[CLI_NO_SUITABLE_OBJECTS], sliced_info);
                             flush_and_exit(CLI_NO_SUITABLE_OBJECTS);
                         }
-                        else if ((plate_to_slice != 0) || pre_check) {
+                        else if (printer_technology != ptLaser && ((plate_to_slice != 0) || pre_check)) {
                             long long triangle_count = 0;
                             int printable_instances = 0;
                             int skipped_count = 0;
@@ -5886,6 +5898,7 @@ int CLI::run(int argc, char **argv)
                         DynamicPrintConfig new_print_config = m_print_config;
                         new_print_config.apply(*part_plate->config());
                         new_print_config.apply(m_extra_config, true);
+                        if (printer_technology == ptFFF) { // FDM-only filament/AMS setup
                         if (new_extruder_count > 1) {
                             FilamentMapMode map_mode = fmmAutoForFlush;
                             if (new_print_config.option<ConfigOptionEnum<FilamentMapMode>>("filament_map_mode"))
@@ -5939,6 +5952,7 @@ int CLI::run(int argc, char **argv)
                             ConfigOptionEnumsGeneric* final_nozzle_volume_type_opt = new_print_config.option<ConfigOptionEnumsGeneric>("nozzle_volume_type", true);
                             final_nozzle_volume_type_opt->values.resize(new_extruder_count, nvtStandard);
                         }
+                        } // end FDM-only filament/AMS setup
                         print->apply(model, new_print_config);
                         BOOST_LOG_TRIVIAL(info) << boost::format("set no_check to %1%:")%no_check;
                         print->set_no_check_flag(no_check);//BBS
@@ -5958,11 +5972,13 @@ int CLI::run(int argc, char **argv)
                                 is_bbl_vendor_preset = (current_printer_system_name.compare(0, 9, "Bambu Lab") == 0);
                             BOOST_LOG_TRIVIAL(info) << boost::format("new_printer_name: %1%, current_printer_system_name %2%, is_bbl_vendor_preset %3%")%new_printer_name %current_printer_system_name %is_bbl_vendor_preset;
                         }
-                        (dynamic_cast<Print*>(print))->is_BBL_printer() = is_bbl_vendor_preset;
+                        if (printer_technology != ptLaser)
+                            (dynamic_cast<Print*>(print))->is_BBL_printer() = is_bbl_vendor_preset;
 
                         StringObjectException warning;
-                        print_fff->set_check_multi_filaments_compatibility(!allow_mix_temp);
-                        auto err = print->validate(&warning);
+                        if (printer_technology == ptFFF)
+                            print_fff->set_check_multi_filaments_compatibility(!allow_mix_temp);
+                        auto err = (printer_technology == ptLaser) ? StringObjectException{} : print->validate(&warning);
                         if (!err.string.empty()) {
                             if ((STRING_EXCEPT_LAYER_HEIGHT_EXCEEDS_LIMIT == err.type) && no_check) {
                                 BOOST_LOG_TRIVIAL(warning) << "got warnings: "<< err.string << std::endl;
@@ -6035,10 +6051,12 @@ int CLI::run(int argc, char **argv)
                                 print->set_status_callback(default_status_callback);
 #endif
 
-                                //update information for brim
+                                //update information for brim (FDM only)
+                                if (printer_technology == ptFFF) {
                                 const PrintConfig& print_config = print_fff->config();
                                 Model::setExtruderParams(m_print_config, filament_count);
                                 Model::setPrintSpeedTable(m_print_config, print_config);
+                                }
                                 if (load_slicedata) {
                                     std::string plate_dir = load_slice_data_dir+"/"+std::to_string(index+1);
                                     int ret = print->load_cached_data(plate_dir);
@@ -6063,7 +6081,17 @@ int CLI::run(int argc, char **argv)
                                     print->process(&time_using_cache);
                                     BOOST_LOG_TRIVIAL(info) << "print::process: first time_using_cache is " << time_using_cache << " secs.";
                                 }
-                                if (printer_technology == ptFFF) {
+                                if (printer_technology == ptLaser) {
+                                    if (outfile_dir.empty())
+                                        outfile = part_plate->get_tmp_gcode_path();
+                                    else {
+                                        outfile = outfile_dir + "/plate_" + std::to_string(index + 1) + ".gcode";
+                                        part_plate->set_tmp_gcode_path(outfile);
+                                    }
+                                    BOOST_LOG_TRIVIAL(info) << "laser process finished, exporting to " << outfile;
+                                    dynamic_cast<LaserPrint*>(print)->export_gcode(outfile);
+                                    BOOST_LOG_TRIVIAL(info) << "laser export_gcode finished";
+                                } else if (printer_technology == ptFFF) {
                                     std::string conflict_result = print_fff->get_conflict_string();
                                     if (!conflict_result.empty()) {
                                        BOOST_LOG_TRIVIAL(error) << "plate "<< index+1<< ": found slicing result conflict!"<< std::endl;

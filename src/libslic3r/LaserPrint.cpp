@@ -1,10 +1,12 @@
 #include "LaserPrint.hpp"
 #include "ClipperUtils.hpp"
 #include "Model.hpp"
+#include "NSVGUtils.hpp"
 #include "TriangleMesh.hpp"
 #include "TriangleMeshSlicer.hpp"
 #include "libslic3r.h"
 
+#include <boost/algorithm/string/predicate.hpp>
 #include <boost/filesystem.hpp>
 #include <boost/log/trivial.hpp>
 #include <fstream>
@@ -21,7 +23,9 @@ void LaserPrint::clear()
 {
     m_objects_slices.clear();
     m_gcode.clear();
-    m_finished = false;
+    m_finished    = false;
+    m_from_svg    = false;
+    m_svg_source_path.clear();
     m_model.clear_objects();
 }
 
@@ -32,14 +36,25 @@ void LaserPrint::clear()
 PrintBase::ApplyStatus LaserPrint::apply(const Model &model, DynamicPrintConfig config)
 {
     // Replace config and model unconditionally.
-    // Model has no operator==, so we always invalidate when apply() is called
-    // with a new snapshot — the background process ensures this is not called
-    // more often than necessary.
     m_full_print_config = std::move(config);
     m_model             = model;
     m_finished          = false;
     m_objects_slices.clear();
     m_gcode.clear();
+
+    // Detect whether any object was loaded from an SVG file so that process()
+    // can use the direct NanoSVG path instead of TriangleMeshSlicer.
+    m_from_svg = false;
+    m_svg_source_path.clear();
+    for (const ModelObject *obj : m_model.objects) {
+        if (!obj->input_file.empty() &&
+            boost::algorithm::iends_with(obj->input_file, ".svg")) {
+            m_svg_source_path = obj->input_file;
+            m_from_svg        = true;
+            break;
+        }
+    }
+
     return APPLY_STATUS_INVALIDATED;
 }
 
@@ -53,48 +68,112 @@ void LaserPrint::process(long long * /*time_cost_with_cache*/, bool /*use_cache*
     m_gcode.clear();
     m_finished = false;
 
-    // Slice each object at a plane just above Z = 0 to get the 2-D footprint.
-    const std::vector<float> z_heights = { 0.01f };
+    if (m_from_svg) {
+        // ----------------------------------------------------------------
+        // Fast path: parse the SVG vector paths directly with NanoSVG/
+        // NSVGUtils — no TriangleMeshSlicer needed.  This preserves curve
+        // fidelity and is significantly faster than the mesh-projection
+        // path for 2-D artwork.
+        // ----------------------------------------------------------------
+        set_status(10, "Parsing SVG for laser");
+        load_svg_geometry();
+    } else {
+        // ----------------------------------------------------------------
+        // Mesh-projection path: slice each model object at Z = 0.01 to
+        // obtain its 2-D footprint, then generate G-code from the result.
+        // ----------------------------------------------------------------
+        const std::vector<float> z_heights = { 0.01f };
 
-    set_status(10, "Projecting model to laser plane");
+        set_status(10, "Projecting model to laser plane");
 
-    for (const ModelObject *obj : m_model.objects) {
-        if (canceled()) return;
+        for (const ModelObject *obj : m_model.objects) {
+            if (canceled()) return;
 
-        ExPolygons obj_polys;
-        for (const ModelVolume *vol : obj->volumes) {
-            if (!vol->is_model_part()) continue;
+            ExPolygons obj_polys;
+            for (const ModelVolume *vol : obj->volumes) {
+                if (!vol->is_model_part()) continue;
 
-            const TriangleMesh &base_mesh = vol->mesh();
+                const TriangleMesh &base_mesh = vol->mesh();
 
-            for (const ModelInstance *inst : obj->instances) {
-                if (canceled()) return;
+                for (const ModelInstance *inst : obj->instances) {
+                    if (canceled()) return;
 
-                // Apply the instance transform (position, rotation, scale) to the mesh.
-                TriangleMesh inst_mesh = base_mesh;
-                inst_mesh.transform(inst->get_matrix());
+                    TriangleMesh inst_mesh = base_mesh;
+                    inst_mesh.transform(inst->get_matrix());
 
-                // Slice and accumulate all resulting ExPolygons.
-                auto cancel_cb = [this]() {
-                    if (this->canceled())
-                        throw CanceledException();
-                };
+                    auto cancel_cb = [this]() {
+                        if (this->canceled())
+                            throw CanceledException();
+                    };
 
-                std::vector<ExPolygons> slices =
-                    slice_mesh_ex(inst_mesh.its, z_heights, cancel_cb);
+                    std::vector<ExPolygons> slices =
+                        slice_mesh_ex(inst_mesh.its, z_heights, cancel_cb);
 
-                if (!slices.empty())
-                    append(obj_polys, slices[0]);
+                    if (!slices.empty())
+                        append(obj_polys, slices[0]);
+                }
             }
+            m_objects_slices.push_back(std::move(obj_polys));
         }
-        m_objects_slices.push_back(std::move(obj_polys));
     }
+
+    if (canceled()) return;
 
     set_status(60, "Generating laser G-code");
     generate_gcode();
 
     set_status(100, "Laser job ready");
     m_finished = true;
+}
+
+// ---------------------------------------------------------------------------
+// load_svg_geometry() — parse an SVG file directly into m_objects_slices
+//
+// Uses NSVGUtils::create_shape_with_ids() to convert every visible SVG shape
+// (fills and strokes) into ExPolygons in Slic3r internal coordinates.  This
+// bypasses the OCCT-based load_svg() / TriangleMeshSlicer path entirely and
+// faithfully preserves curve geometry at a configurable tolerance.
+//
+// Each top-level SVG <g> layer or shape becomes one entry in
+// m_objects_slices so that per-object laser settings can be applied later.
+// For now all shapes are merged into a single logical object to keep the
+// generate_gcode() path unchanged.
+// ---------------------------------------------------------------------------
+
+void LaserPrint::load_svg_geometry()
+{
+    NSVGimage_ptr img = nsvgParseFromFile(m_svg_source_path, "mm", 96.0f);
+    if (!img || img->shapes == nullptr) {
+        BOOST_LOG_TRIVIAL(error) << "LaserPrint: failed to parse SVG: " << m_svg_source_path;
+        return;
+    }
+
+    // tesselation_tolerance is in SVG image-space units (mm when parsed with
+    // units="mm").  0.1 gives smooth curves; the default of 10 is too coarse
+    // for laser cutting.
+    NSVGLineParams params(0.1);
+
+    // create_shape_with_ids returns ExPolygonsWithIds — each entry carries
+    // the ExPolygons for one fill or stroke sub-shape and a unique id.
+    // We collect all ExPolygons from every shape and union them so that
+    // overlapping fills merge correctly.
+    ExPolygonsWithIds shape_list = create_shape_with_ids(*img, params);
+
+    ExPolygons all_polys;
+    all_polys.reserve(shape_list.size() * 2);
+    for (const ExPolygonsWithId &swi : shape_list) {
+        if (canceled()) return;
+        append(all_polys, swi.expoly);
+    }
+
+    // Union removes duplicates introduced when fill and stroke shapes
+    // overlap on the same element.
+    ExPolygons merged = union_ex(all_polys);
+    if (!merged.empty())
+        m_objects_slices.push_back(std::move(merged));
+
+    BOOST_LOG_TRIVIAL(info) << "LaserPrint: loaded " << shape_list.size()
+                            << " SVG shapes from " << m_svg_source_path;
 }
 
 // ---------------------------------------------------------------------------
@@ -232,8 +311,9 @@ void LaserPrint::generate_gcode()
     {
         const std::string &start = m_full_print_config.opt_string("laser_start_gcode");
         if (!start.empty()) {
-            gc << start;
-            if (start.back() != '\n') gc << '\n';
+            std::string expanded = this->placeholder_parser().process(start, 0);
+            gc << expanded;
+            if (expanded.back() != '\n') gc << '\n';
         }
     }
 
@@ -314,8 +394,9 @@ void LaserPrint::generate_gcode()
     {
         const std::string &end = m_full_print_config.opt_string("laser_end_gcode");
         if (!end.empty()) {
-            gc << end;
-            if (end.back() != '\n') gc << '\n';
+            std::string expanded = this->placeholder_parser().process(end, 0);
+            gc << expanded;
+            if (expanded.back() != '\n') gc << '\n';
         }
     }
 
