@@ -1533,6 +1533,23 @@ int CLI::run(int argc, char **argv)
 
                 //FIXME should we check the version here? // | LoadStrategy::CheckVersion ?
                 is_bbl_3mf = false;
+
+                // For laser jobs, load SVG files as placeholder model objects so
+                // LaserPrint::load_svg_geometry() can parse them with NanoSVG directly,
+                // bypassing the OCCT-based load_svg() which requires extrudable fills.
+                if (printer_technology == ptLaser &&
+                    boost::algorithm::iends_with(file, ".svg")) {
+                    ModelObject *obj = model.add_object();
+                    obj->name       = boost::filesystem::path(file).stem().string();
+                    obj->input_file = file;
+                    ModelInstance *inst = obj->add_instance();
+                    inst->set_transformation(Geometry::Transformation());
+                    BOOST_LOG_TRIVIAL(info) << "Laser SVG placeholder: " << file;
+                    m_models.push_back(std::move(model));
+                    model = Model();
+                    continue;
+                }
+
                 LoadStrategy strategy;
                 if (boost::algorithm::iends_with(file, ".3mf") && first_file) {
                     if ((clone_objects.size() > 0) || (loaded_filament_ids.size() > 0))
@@ -5638,7 +5655,7 @@ int CLI::run(int argc, char **argv)
                         //model.update_print_volume_state(build_volume);
                         unsigned int count = model.update_print_volume_state(build_volume);
 
-                        if (count == 0) {
+                        if (count == 0 && printer_technology != ptLaser) {
                             BOOST_LOG_TRIVIAL(error) << "plate "<< index+1<< ": Nothing to be sliced, Either the print is empty or no object is fully inside the print volume before apply." << std::endl;
                             record_exit_reson(outfile_dir, CLI_NO_SUITABLE_OBJECTS, index+1, cli_errors[CLI_NO_SUITABLE_OBJECTS], sliced_info);
                             flush_and_exit(CLI_NO_SUITABLE_OBJECTS);

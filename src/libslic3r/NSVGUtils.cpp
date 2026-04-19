@@ -349,12 +349,20 @@ LinesPath linearize_path(NSVGpath *first_path, const NSVGLineParams &param)
             Vec2f p2(p[2], p[3]);
             Vec2f p3(p[4], p[5]);
             Vec2f p4(p[6], p[7]);
-            flatten_cubic_bez(points, param.tesselation_tolerance, 
-                p1 * param.scale, p2 * param.scale, p3 * param.scale, p4 * param.scale, 
+            // tesselation_tolerance is in image units (mm/px), but the bezier
+            // control points passed to flatten_cubic_bez are in scaled internal
+            // coordinates.  The need_flattening test compares d23^2 against
+            // tessTol * pd.squaredNorm(), where d23 and pd have units [scale^2]
+            // and [scale^2] respectively, so the effective tolerance must be
+            // scaled by scale^2 to remain consistent with the image-space value.
+            const float scaled_tol = static_cast<float>(
+                param.tesselation_tolerance * param.scale * param.scale);
+            flatten_cubic_bez(points, scaled_tol,
+                p1 * param.scale, p2 * param.scale, p3 * param.scale, p4 * param.scale,
                 param.max_level);
         }
         assert(!points.empty());
-        if (points.empty()) 
+        if (points.empty())
             continue;
 
         if (param.is_y_negative)
