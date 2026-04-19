@@ -30,6 +30,58 @@ void LaserPrint::clear()
 }
 
 // ---------------------------------------------------------------------------
+// validate() — check config and geometry before slicing
+// ---------------------------------------------------------------------------
+
+StringObjectException LaserPrint::validate(StringObjectException * /*warning*/,
+                                           Polygons * /*collision_polygons*/,
+                                           std::vector<std::pair<Polygon, float>> * /*height_polygons*/) const
+{
+    // --- Config sanity checks ---
+    const double laser_power  = m_full_print_config.opt_float("laser_power");
+    const double laser_speed  = m_full_print_config.opt_float("laser_speed");
+    const double travel_speed = m_full_print_config.opt_float("laser_travel_speed");
+    const int    passes       = m_full_print_config.opt_int("laser_passes");
+    const double kerf_mm      = m_full_print_config.opt_float("kerf_width");
+
+    if (laser_power < 0.0 || laser_power > 100.0)
+        return { "Laser power must be between 0 and 100 %.", nullptr, "", STRING_EXCEPT_NOT_DEFINED };
+
+    if (laser_speed < 1.0)
+        return { "Laser speed must be at least 1 mm/min.", nullptr, "", STRING_EXCEPT_NOT_DEFINED };
+
+    if (travel_speed < 1.0)
+        return { "Laser travel speed must be at least 1 mm/min.", nullptr, "", STRING_EXCEPT_NOT_DEFINED };
+
+    if (passes < 1)
+        return { "Laser passes must be at least 1.", nullptr, "", STRING_EXCEPT_NOT_DEFINED };
+
+    if (kerf_mm < 0.0)
+        return { "Kerf width must be >= 0 mm.", nullptr, "", STRING_EXCEPT_NOT_DEFINED };
+
+    // --- Geometry bounds check vs printable_area ---
+    const ConfigOptionPoints *bed_opt = m_full_print_config.opt<ConfigOptionPoints>("printable_area");
+    if (bed_opt && !bed_opt->values.empty()) {
+        // Build a bounding box from the bed polygon vertices.
+        BoundingBoxf bed_bb(bed_opt->values);
+
+        for (const ModelObject *obj : m_model.objects) {
+            for (const ModelInstance *inst : obj->instances) {
+                const BoundingBoxf3 bb3 = obj->bounding_box_exact().transformed(inst->get_matrix());
+                const Vec2d lo(bb3.min.x(), bb3.min.y());
+                const Vec2d hi(bb3.max.x(), bb3.max.y());
+                if (!bed_bb.contains(lo) || !bed_bb.contains(hi)) {
+                    return { "Object '" + obj->name + "' extends outside the printable area.",
+                             obj, "", STRING_EXCEPT_NOT_DEFINED };
+                }
+            }
+        }
+    }
+
+    return {};
+}
+
+// ---------------------------------------------------------------------------
 // apply() — absorb a new Model + config snapshot
 // ---------------------------------------------------------------------------
 
@@ -47,12 +99,24 @@ PrintBase::ApplyStatus LaserPrint::apply(const Model &model, DynamicPrintConfig 
     m_from_svg = false;
     m_svg_source_path.clear();
     for (const ModelObject *obj : m_model.objects) {
+        // Direct CLI path (set when loading .svg from command line).
         if (!obj->input_file.empty() &&
             boost::algorithm::iends_with(obj->input_file, ".svg")) {
             m_svg_source_path = obj->input_file;
             m_from_svg        = true;
             break;
         }
+        // 3MF round-trip path: the SVG path was persisted in the placeholder
+        // volume's source.input_file by the CLI loader.
+        for (const ModelVolume *vol : obj->volumes) {
+            if (!vol->source.input_file.empty() &&
+                boost::algorithm::iends_with(vol->source.input_file, ".svg")) {
+                m_svg_source_path = vol->source.input_file;
+                m_from_svg        = true;
+                break;
+            }
+        }
+        if (m_from_svg) break;
     }
 
     return APPLY_STATUS_INVALIDATED;
@@ -113,7 +177,10 @@ void LaserPrint::process(long long * /*time_cost_with_cache*/, bool /*use_cache*
                         append(obj_polys, slices[0]);
                 }
             }
-            m_objects_slices.push_back(std::move(obj_polys));
+            LaserObjectSlice slice;
+            slice.polys = std::move(obj_polys);
+            slice.config_overrides.apply(obj->config.get(), true);
+            m_objects_slices.push_back(std::move(slice));
         }
     }
 
@@ -169,8 +236,12 @@ void LaserPrint::load_svg_geometry()
     // Union removes duplicates introduced when fill and stroke shapes
     // overlap on the same element.
     ExPolygons merged = union_ex(all_polys);
-    if (!merged.empty())
-        m_objects_slices.push_back(std::move(merged));
+    if (!merged.empty()) {
+        LaserObjectSlice slice;
+        slice.polys = std::move(merged);
+        // SVG sources have no ModelObject config — config_overrides stays empty.
+        m_objects_slices.push_back(std::move(slice));
+    }
 
     BOOST_LOG_TRIVIAL(info) << "LaserPrint: loaded " << shape_list.size()
                             << " SVG shapes from " << m_svg_source_path;
@@ -285,29 +356,15 @@ static std::vector<std::pair<Point, Point>> scan_line_fill(
 
 void LaserPrint::generate_gcode()
 {
-    // Pull parameters from the merged config.
-    const double laser_power    = m_full_print_config.opt_float("laser_power");        // 0–100 %
-    const double laser_speed    = m_full_print_config.opt_float("laser_speed");        // mm/min
-    const double travel_speed   = m_full_print_config.opt_float("laser_travel_speed"); // mm/min
-    const int    passes         = m_full_print_config.opt_int("laser_passes");
-    const bool   air_assist     = m_full_print_config.opt_bool("air_assist");
-    const double kerf_mm        = m_full_print_config.opt_float("kerf_width");         // mm
-    const auto   fill_type      = m_full_print_config.opt_enum<LaserFillType>("laser_fill_type");
-    const double fill_spacing   = m_full_print_config.opt_float("laser_fill_spacing"); // mm
-    const double fill_angle     = m_full_print_config.opt_float("laser_fill_angle");   // degrees
-
-    // Map power percentage to GRBL S range (0–1000).
-    const int s_value = static_cast<int>(laser_power / 100.0 * 1000.0);
-
-    // Kerf offset: shrink contours inward by half the kerf so the cut edge
-    // ends up on the intended line.
-    const float kerf_offset = static_cast<float>(scale_(kerf_mm / 2.0));
-
     std::ostringstream gc;
     gc << std::fixed;
     gc.precision(3);
 
-    // --- Start G-code ---
+    // Global travel speed doesn't change per-object, so read it once.
+    const double travel_speed = m_full_print_config.opt_float("laser_travel_speed");
+    const bool   air_assist   = m_full_print_config.opt_bool("air_assist");
+
+    // --- Start G-code (uses global config) ---
     {
         const std::string &start = m_full_print_config.opt_string("laser_start_gcode");
         if (!start.empty()) {
@@ -326,40 +383,57 @@ void LaserPrint::generate_gcode()
            << " X" << x << " Y" << y << "\n";
     };
 
-    // Helper: trace a closed polygon with the laser on.
-    auto trace_polygon = [&](const Polygon &polygon) {
-        const Points &pts = polygon.points;
-        if (pts.size() < 2) return;
+    // --- Per-object paths ---
+    for (const LaserObjectSlice &obj_slice : m_objects_slices) {
 
-        travel_to(unscale<double>(pts.front().x()), unscale<double>(pts.front().y()));
+        // Build the effective config for this object: start from global,
+        // then apply any per-object overrides (e.g. different power or speed).
+        DynamicPrintConfig obj_cfg = m_full_print_config;
+        if (!obj_slice.config_overrides.empty())
+            obj_cfg.apply(obj_slice.config_overrides, true);
 
-        gc << "M3 S" << s_value << "\n";
-        gc << "G1 F" << static_cast<int>(laser_speed) << "\n";
-        for (size_t i = 1; i < pts.size(); ++i)
-            gc << "G1 X" << unscale<double>(pts[i].x())
-               << " Y" << unscale<double>(pts[i].y()) << "\n";
-        // Close.
-        gc << "G1 X" << unscale<double>(pts.front().x())
-           << " Y" << unscale<double>(pts.front().y()) << "\n";
-        gc << "M5\n";
-    };
+        const double laser_power  = obj_cfg.opt_float("laser_power");
+        const double laser_speed  = obj_cfg.opt_float("laser_speed");
+        const int    passes       = obj_cfg.opt_int("laser_passes");
+        const double kerf_mm      = obj_cfg.opt_float("kerf_width");
+        const auto   fill_type    = obj_cfg.opt_enum<LaserFillType>("laser_fill_type");
+        const double fill_spacing = obj_cfg.opt_float("laser_fill_spacing");
+        const double fill_angle   = obj_cfg.opt_float("laser_fill_angle");
 
-    // Helper: trace a single scan-line segment.
-    auto trace_segment = [&](const Point &a, const Point &b) {
-        travel_to(unscale<double>(a.x()), unscale<double>(a.y()));
-        gc << "M3 S" << s_value << "\n";
-        gc << "G1 F" << static_cast<int>(laser_speed)
-           << " X" << unscale<double>(b.x())
-           << " Y" << unscale<double>(b.y()) << "\n";
-        gc << "M5\n";
-    };
+        // Map power percentage to GRBL S range (0–1000).
+        const int   s_value    = static_cast<int>(laser_power / 100.0 * 1000.0);
+        const float kerf_offset = static_cast<float>(scale_(kerf_mm / 2.0));
 
-    // --- Paths ---
-    for (const ExPolygons &obj_polys : m_objects_slices) {
-        for (const ExPolygon &raw_poly : obj_polys) {
+        // Helper: trace a closed polygon with the laser on.
+        auto trace_polygon = [&](const Polygon &polygon) {
+            const Points &pts = polygon.points;
+            if (pts.size() < 2) return;
+
+            travel_to(unscale<double>(pts.front().x()), unscale<double>(pts.front().y()));
+
+            gc << "M3 S" << s_value << "\n";
+            gc << "G1 F" << static_cast<int>(laser_speed) << "\n";
+            for (size_t i = 1; i < pts.size(); ++i)
+                gc << "G1 X" << unscale<double>(pts[i].x())
+                   << " Y" << unscale<double>(pts[i].y()) << "\n";
+            gc << "G1 X" << unscale<double>(pts.front().x())
+               << " Y" << unscale<double>(pts.front().y()) << "\n";
+            gc << "M5\n";
+        };
+
+        // Helper: trace a single scan-line segment.
+        auto trace_segment = [&](const Point &a, const Point &b) {
+            travel_to(unscale<double>(a.x()), unscale<double>(a.y()));
+            gc << "M3 S" << s_value << "\n";
+            gc << "G1 F" << static_cast<int>(laser_speed)
+               << " X" << unscale<double>(b.x())
+               << " Y" << unscale<double>(b.y()) << "\n";
+            gc << "M5\n";
+        };
+
+        for (const ExPolygon &raw_poly : obj_slice.polys) {
             for (int pass = 0; pass < passes; ++pass) {
 
-                // Apply kerf offset: shrink the polygon inward.
                 ExPolygons work_polys;
                 if (kerf_offset > 0.f)
                     work_polys = offset_ex(ExPolygons{ raw_poly }, -kerf_offset);
@@ -367,20 +441,16 @@ void LaserPrint::generate_gcode()
                     work_polys = { raw_poly };
 
                 for (const ExPolygon &poly : work_polys) {
-
-                    // Always trace the outline.
                     trace_polygon(poly.contour);
                     for (const Polygon &hole : poly.holes)
                         trace_polygon(hole);
 
-                    // Fill interior if requested.
                     if (fill_type == lftScanlines || fill_type == lftCrosshatch) {
                         auto segs = scan_line_fill(poly, fill_angle, fill_spacing);
                         for (const auto &[a, b] : segs)
                             trace_segment(a, b);
                     }
                     if (fill_type == lftCrosshatch) {
-                        // Second pass at 90° to the first.
                         auto segs = scan_line_fill(poly, fill_angle + 90.0, fill_spacing);
                         for (const auto &[a, b] : segs)
                             trace_segment(a, b);
@@ -390,7 +460,7 @@ void LaserPrint::generate_gcode()
         }
     }
 
-    // --- End G-code ---
+    // --- End G-code (uses global config) ---
     {
         const std::string &end = m_full_print_config.opt_string("laser_end_gcode");
         if (!end.empty()) {
