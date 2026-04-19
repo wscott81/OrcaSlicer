@@ -32,6 +32,10 @@ public:
     void         process(long long *time_cost_with_cache = nullptr, bool use_cache = false) override;
     bool         finished() const override { return m_finished; }
 
+    StringObjectException validate(StringObjectException *warning = nullptr,
+                                   Polygons *collision_polygons = nullptr,
+                                   std::vector<std::pair<Polygon, float>> *height_polygons = nullptr) const override;
+
     std::string  output_filename(const std::string &filename_base = {}) const override;
 
     // Write generated G-code to a file. Call after process().
@@ -42,8 +46,14 @@ public:
 private:
     void generate_gcode();
 
-    // Per-object projected 2D outlines on the laser plane.
-    std::vector<ExPolygons>  m_objects_slices;
+    struct LaserObjectSlice {
+        ExPolygons         polys;
+        // Keys present here override m_full_print_config for this object.
+        DynamicPrintConfig config_overrides;
+    };
+
+    // Per-object projected 2D outlines and optional per-object config overrides.
+    std::vector<LaserObjectSlice> m_objects_slices;
 
     // Generated G-code string — populated by generate_gcode().
     std::string  m_gcode;

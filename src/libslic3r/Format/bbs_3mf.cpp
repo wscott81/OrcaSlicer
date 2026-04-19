@@ -7668,7 +7668,10 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                             // stores volume's source data
                             {
                                 auto file_path =get_dealed_platform_path(volume->source.input_file);
-                                std::string input_file = xml_escape(m_fullpath_sources ? volume->source.input_file : file_path.filename().string());
+                                // Always save the full path for SVG laser sources so round-trip
+                                // reloading can locate the file without directory ambiguity.
+                                bool is_svg_source = boost::algorithm::iends_with(volume->source.input_file, ".svg");
+                                std::string input_file = xml_escape((m_fullpath_sources || is_svg_source) ? volume->source.input_file : file_path.filename().string());
                                 //std::string prefix = std::string("      <") + METADATA_TAG + " " + KEY_ATTR + "=\"";
                                 std::string prefix = std::string("      <") + METADATA_TAG + " " + KEY_ATTR + "=\"";
                                 if (! volume->source.input_file.empty()) {

@@ -35,6 +35,30 @@
         {
             "name": "Generic Laser - Cardboard",
             "sub_path": "machine/Generic Laser - Cardboard.json"
+        },
+        {
+            "name": "Generic Laser - MDF 6mm",
+            "sub_path": "machine/Generic Laser - MDF 6mm.json"
+        },
+        {
+            "name": "Generic Laser - Birch Plywood 3mm",
+            "sub_path": "machine/Generic Laser - Birch Plywood 3mm.json"
+        },
+        {
+            "name": "Generic Laser - Cast Acrylic 5mm",
+            "sub_path": "machine/Generic Laser - Cast Acrylic 5mm.json"
+        },
+        {
+            "name": "Generic Laser - EVA Foam",
+            "sub_path": "machine/Generic Laser - EVA Foam.json"
+        },
+        {
+            "name": "Generic Laser - Rubber 3mm",
+            "sub_path": "machine/Generic Laser - Rubber 3mm.json"
+        },
+        {
+            "name": "Generic Laser - Felt",
+            "sub_path": "machine/Generic Laser - Felt.json"
         }
     ]
 }

@@ -1541,10 +1541,20 @@ int CLI::run(int argc, char **argv)
                     boost::algorithm::iends_with(file, ".svg")) {
                     ModelObject *obj = model.add_object();
                     obj->name       = boost::filesystem::path(file).stem().string();
-                    obj->input_file = file;
+                    obj->input_file = boost::filesystem::absolute(file).string();
                     ModelInstance *inst = obj->add_instance();
                     inst->set_transformation(Geometry::Transformation());
-                    BOOST_LOG_TRIVIAL(info) << "Laser SVG placeholder: " << file;
+                    // Add a minimal placeholder mesh so the 3MF exporter has valid
+                    // geometry to write.  The actual geometry comes from NanoSVG at
+                    // slice time; LaserPrint ignores this mesh entirely.
+                    {
+                        TriangleMesh dummy;
+                        dummy.its.vertices = { Vec3f(0.f,0.f,0.f), Vec3f(0.001f,0.f,0.f), Vec3f(0.f,0.001f,0.f) };
+                        dummy.its.indices  = { stl_triangle_vertex_indices(0,1,2) };
+                        ModelVolume *vol = obj->add_volume(std::move(dummy));
+                        vol->source.input_file = obj->input_file; // full path for 3MF round-trip
+                    }
+                    BOOST_LOG_TRIVIAL(info) << "Laser SVG placeholder: " << obj->input_file;
                     m_models.push_back(std::move(model));
                     model = Model();
                     continue;
@@ -1626,6 +1636,7 @@ int CLI::run(int argc, char **argv)
                     current_printer_name = config.option<ConfigOptionString>("printer_settings_id")->value;
                     current_process_name = config.option<ConfigOptionString>("print_settings_id")->value;
                     current_printer_model = config.option<ConfigOptionString>("printer_model", true)->value;
+                    if (get_printer_technology(config) != ptLaser) {
                     current_filaments_name = config.option<ConfigOptionStrings>("filament_settings_id")->values;
                     current_extruder_count = config.option<ConfigOptionFloats>("nozzle_diameter")->values.size();
                     current_printer_variant_count = config.option<ConfigOptionStrings>("printer_extruder_variant", true)->values.size();
@@ -1651,6 +1662,7 @@ int CLI::run(int argc, char **argv)
                             current_extruder_variants[e_index] = get_extruder_variant_string(extruder_type, nozzle_volume_type);
                         }
                     //}
+                    } // !ptLaser
 
                     BOOST_LOG_TRIVIAL(info) << boost::format("current_printer_name %1%, current_process_name %2%")%current_printer_name %current_process_name;
                     ConfigOptionStrings* option_strings = config.option<ConfigOptionStrings>("inherits_group");
@@ -5995,7 +6007,7 @@ int CLI::run(int argc, char **argv)
                         StringObjectException warning;
                         if (printer_technology == ptFFF)
                             print_fff->set_check_multi_filaments_compatibility(!allow_mix_temp);
-                        auto err = (printer_technology == ptLaser) ? StringObjectException{} : print->validate(&warning);
+                        auto err = print->validate(&warning);
                         if (!err.string.empty()) {
                             if ((STRING_EXCEPT_LAYER_HEIGHT_EXCEEDS_LIMIT == err.type) && no_check) {
                                 BOOST_LOG_TRIVIAL(warning) << "got warnings: "<< err.string << std::endl;
