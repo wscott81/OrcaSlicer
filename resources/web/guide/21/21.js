@@ -38,6 +38,10 @@ function HandleStudio( pVal )
 	{
 		HandleModelList(pVal['response']);
 	}
+	else if(strCmd=='userguide_profile_load_finish')
+	{
+		RequestProfile();
+	}
 }
 
 function ShowPrinterThumb(pItem, strImg)
