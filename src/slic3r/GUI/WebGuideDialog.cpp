@@ -1282,10 +1282,10 @@ int GuideFrame::LoadProfileFamily(std::string strVendor, std::string strFilePath
 
             OneModel["name"]      = pm["name"];
             OneModel["vendor"]    = strVendor;
-            std::string NozzleOpt = pm["nozzle_diameter"];
+            std::string NozzleOpt = pm.value("nozzle_diameter", "");
             StringReplace(NozzleOpt, " ", "");
             OneModel["nozzle_diameter"] = NozzleOpt;
-            OneModel["materials"]       = pm["default_materials"];
+            OneModel["materials"]       = pm.value("default_materials", "");
 
             // wxString strCoverPath = wxString::Format("%s\\%s\\%s_cover.png", strFolder, strVendor, std::string(s1.mb_str()));
             std::string             cover_file = s1 + "_cover.png";
