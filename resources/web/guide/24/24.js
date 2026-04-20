@@ -84,6 +84,8 @@ function HandleModelList( pVal )
 				sVV="Bambu Lab";
 			if( sVV=="Custom")
 				sVV="Custom Printer";
+			if( sVV=="Laser")
+				sVV="Generic Laser";
 			if( sVV=="Other")
 				sVV="Orca colosseum";
 
@@ -203,6 +205,8 @@ function FilterModelList(keyword) {
 				sVV = "Bambu Lab";
 			if (sVV == "Custom")
 				sVV = "Custom Printer";
+			if (sVV == "Laser")
+				sVV = "Generic Laser";
 			if (sVV == "Other")
 				sVV = "Orca colosseum";
 
@@ -266,7 +270,7 @@ function CreatePrinterBlock(OneModel)
 {
 	// ORCA use single functuon to create blocks to simplify code
 	let vendor = OneModel['vendor']
-	vendorName = vendor=="BBL" ? "Bambu Lab" : vendor=="Custom" ? "Generic Printer" : vendor;
+	vendorName = vendor=="BBL" ? "Bambu Lab" : vendor=="Custom" ? "Generic Printer" : vendor=="Laser" ? "Generic Laser" : vendor;
 
 	let modelName = OneModel['name'];
 	// Most of it unneeded. this can be applied in profiles
